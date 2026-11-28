@@ -35,6 +35,9 @@ class Command(BaseCommand):
             missing = set(phone) - {m.phone for m in members}
             if missing:
                 raise CommandError(f'No active member with phone {", ".join(sorted(missing))}.')
+            # One phone can be a member of several ONGs: message it once (its oldest membership).
+            seen = set()
+            members = [m for m in members if not (m.phone in seen or seen.add(m.phone))]
         else:
             members = recipients(image.river)
 

@@ -39,6 +39,16 @@ def test_send_to_one_phone(old_scene, sent):
     assert [phone for phone, _, _ in sent] == ['51999888777']
 
 
+def test_phone_in_two_ongs_gets_one_message(old_scene, sent):
+    from ongs.models import Member, Ong
+
+    other = Ong.objects.create(name='Otra ONG', short_name='Otra', ruc='20987654321')
+    Member.objects.create(ong=other, full_name='María Huamán Ríos', phone='51936282808')
+    call_command('send_event', old_scene.pk, '--send', '--phone', '51936282808')
+    assert [phone for phone, _, _ in sent] == ['51936282808']
+    assert Alert.objects.get().member.ong.short_name == 'Amazonía Viva'
+
+
 def test_unknown_phone_or_simulated_scene_is_refused(old_scene, sent):
     with pytest.raises(CommandError):
         call_command('send_event', old_scene.pk, '--send', '--phone', '51000000000')
