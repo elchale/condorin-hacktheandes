@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - name: Pull every subtree
@@ -35,5 +35,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git push origin HEAD:main
-          gh workflow run ci.yml --ref main
+          for i in 1 2 3 4 5; do git push origin HEAD:main && break; [ "$i" = 5 ] && exit 1; sleep $((i * 10)); done
+          for i in 1 2 3; do gh workflow run ci.yml --ref main && break; [ "$i" = 3 ] && exit 1; sleep 10; done
