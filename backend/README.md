@@ -262,6 +262,13 @@ gcloud run deploy condorin-api --source . --region $REGION --allow-unauthenticat
   in as the `github-deployer` service account, whose JSON key is the `GCP_SA_KEY` repository secret. It
   only holds `roles/run.developer`, `roles/artifactregistry.writer` on the repository and
   `roles/iam.serviceAccountUser` on the runtime service account.
+- **If the service is deleted**: run the latest CI run on `main` again. The deploy job sees that `condorin-api` is
+  missing and creates it with its full configuration, from the `CLOUD_RUN_ENV` secret (JSON of every variable) of the
+  `production` GitHub environment, which only `main` can use. Update that secret whenever a variable changes on the
+  service. `github-deployer` cannot grant public access or map the domain: when those are gone too, a project owner
+  runs `gcloud run services add-iam-policy-binding condorin-api --region us-central1 --member allUsers --role roles/run.invoker`
+  and the domain mapping command below.
+- **Outage alarm**: `.github/workflows/uptime.yml` opens an "API is DOWN" issue and closes it on recovery.
 - **`--no-cpu-throttling` is required.** Alerts go out on a thread after the webhook responds, and by
   default Cloud Run stops giving CPU to an instance once its response is sent. `--min-instances 1` keeps
   one warm, and 1Gi leaves room for two workers rendering PDFs.

@@ -1,0 +1,45 @@
+name: Uptime
+
+# Opens one "API is DOWN" issue when https://api.condorin.pe stops answering, and closes it on recovery.
+# The run itself stays green during an outage: the issue is the alarm. GitHub may delay scheduled runs.
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+permissions:
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Check /readyz/ (Django and the database)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TITLE="API is DOWN: api.condorin.pe"
+          CODE=000
+          for i in 1 2 3 4; do
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 https://api.condorin.pe/readyz/) || true
+            [ "$CODE" = 200 ] && break
+            [ "$i" = 4 ] || sleep 20
+          done
+          echo "readyz: $CODE"
+          OPEN=$(gh issue list --state open --limit 200 --json number,title,author \
+            | jq -r --arg t "$TITLE" '[.[] | select(.title == $t and .author.is_bot)][0].number // empty')
+          if [ "$CODE" = 200 ]; then
+            [ -z "$OPEN" ] || gh issue close "$OPEN" --comment "The API answers again."
+          elif [ -z "$OPEN" ]; then
+            gh issue create --title "$TITLE" --assignee "$GITHUB_REPOSITORY_OWNER" --body "The API failed 4 checks in a row (last HTTP status: $CODE). The map, sign in, panel and detections are down.
+
+          404: the Cloud Run service or its domain mapping is gone. Run the latest CI run on main again: its deploy recreates a deleted service.
+          403: the service lost public access (allUsers needs roles/run.invoker).
+          503: Django runs but the database does not answer."
+          fi

@@ -68,6 +68,8 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Holds CLOUD_RUN_ENV; only main may use this environment.
+    environment: production
     # Never cancel a deploy halfway; a newer push waits for it and deploys after.
     concurrency:
       group: deploy-cloud-run
@@ -82,7 +84,29 @@ jobs:
       - uses: google-github-actions/setup-gcloud@v2
       - run: gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
       - run: docker build -t "$IMAGE" . && docker push "$IMAGE"
+      # The service was deleted once (2026-12-23) and its whole configuration went with it. Only when it does not
+      # exist, create it again complete. Any other error stops the deploy.
+      - name: Recreate the service if it was deleted
+        id: restore
+        timeout-minutes: 6
+        env:
+          CLOUD_RUN_ENV: ${{ secrets.CLOUD_RUN_ENV }}
+        run: |
+          if gcloud run services describe condorin-api --region us-central1 --format='value(metadata.name)' 2>err.txt; then
+            exit 0
+          fi
+          cat err.txt
+          grep -q 'Cannot find service' err.txt || exit 1
+          [ -n "$CLOUD_RUN_ENV" ] || { echo "::error::condorin-api is missing and CLOUD_RUN_ENV is not set"; exit 1; }
+          echo "::warning::condorin-api did not exist, creating it again"
+          printf '%s' "$CLOUD_RUN_ENV" > "$RUNNER_TEMP/env.json"
+          gcloud run deploy condorin-api --quiet --image "$IMAGE" --region us-central1 --allow-unauthenticated \
+            --no-cpu-throttling --min-instances 1 --max-instances 3 --memory 1Gi --cpu 1 --timeout 60 \
+            --env-vars-file "$RUNNER_TEMP/env.json"
+          rm -f "$RUNNER_TEMP/env.json"
+          echo "restored=true" >> "$GITHUB_OUTPUT"
       - uses: google-github-actions/deploy-cloudrun@v2
+        if: steps.restore.outputs.restored != 'true'
         # A healthy deploy takes about 30 s; a revision that never starts should not hold the job for 12 min.
         timeout-minutes: 6
         with:
@@ -90,6 +114,8 @@ jobs:
           region: us-central1
           image: ${{ env.IMAGE }}
       - run: curl -fsS "$(gcloud run services describe condorin-api --region us-central1 --format='value(status.url)')/healthz/"
+      # The address people use, which also needs the domain mapping.
+      - run: curl -fsS --retry 5 --retry-delay 10 --retry-all-errors --max-time 30 https://api.condorin.pe/readyz/
       # When the revision fails, print why (Cloud Run's own conditions), so the log says it without console access.
       - name: Why the revision failed
         if: failure()
